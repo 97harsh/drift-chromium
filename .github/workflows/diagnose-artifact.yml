@@ -1,0 +1,42 @@
+# Drift: inspect a build hand-off archive from an earlier run (why did unpacking fail?).
+name: Diagnose build archive
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Run that produced github_build_artifact_arm64
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - name: Download archive from run ${{ inputs.run_id }}
+        uses: actions/download-artifact@v4
+        with:
+          name: github_build_artifact_arm64
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Tools and disk
+        run: |
+          which zstd tar; zstd --version; tar --version | head -1
+          ls -la; df -h /
+      - name: Test zstd stream integrity
+        run: zstd -t -v build_src.tar.zst 2>&1 | tail -5
+      - name: List archive (top-level dirs, symlinks with absolute targets)
+        run: |
+          zstd -dc build_src.tar.zst | tar -tvf - > listing.txt 2> list-errors.txt || echo "LIST EXIT $?"
+          echo "entries: $(wc -l < listing.txt)"; cat list-errors.txt | head -20
+          awk '{print $NF}' listing.txt | cut -d/ -f1 | sort | uniq -c
+          grep -E '^l' listing.txt | grep -E ' -> /' | head -20
+      - name: Extract with bsdtar (as the build does) and capture every error
+        run: |
+          mkdir -p build
+          set +e
+          tar -C build -xf build_src.tar.zst 2> extract-errors.txt
+          echo "bsdtar exit: $?"
+          grep -v '^$' extract-errors.txt | head -40
+          df -h /
