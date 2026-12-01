@@ -13,6 +13,11 @@ on:
       os:
         required: true
         type: string
+      resume_run_id:
+        # Drift: continue from an earlier run's build archive instead of starting over.
+        required: false
+        type: string
+        default: ""
 
 env:
   MACOS_CERTIFICATE: ${{ secrets.PROD_MACOS_CERTIFICATE }}
@@ -29,6 +34,7 @@ jobs:
   retrieve-resources:
     name: Retrieve resources required for building
     runs-on: ${{ inputs.os }}
+    if: ${{ inputs.resume_run_id == '' }}
     steps:
       - name: Clone repository
         uses: actions/checkout@v7
@@ -64,6 +70,7 @@ jobs:
     name: Start Building Ungoogled-Chromium for macOS
     runs-on: ${{ inputs.os }}
     needs: retrieve-resources
+    if: ${{ always() && (needs.retrieve-resources.result == 'success' || needs.retrieve-resources.result == 'skipped') }}
     outputs:
       status: ${{ steps.build.outputs.status }}
     steps:
@@ -83,15 +90,35 @@ jobs:
         run: sudo mdutil -a -i off
       - name: Setup Environment and Toolchain
         run: ./github_setup_env_toolchain.sh ${{ inputs.arch }} | tee -a github_actions_setup_env_toolchain.log
+      - name: Get logs from earlier run
+        if: ${{ inputs.resume_run_id != '' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: github_build_logs_${{ inputs.arch }}
+          run-id: ${{ inputs.resume_run_id }}
+          github-token: ${{ github.token }}
+      - name: Download build from earlier run
+        if: ${{ inputs.resume_run_id != '' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: github_build_artifact_${{ inputs.arch }}
+          run-id: ${{ inputs.resume_run_id }}
+          github-token: ${{ github.token }}
+      - name: Unpack build from earlier run
+        if: ${{ inputs.resume_run_id != '' }}
+        run: ./github_unpack_archive.sh
       - name: Download resources
+        if: ${{ inputs.resume_run_id == '' }}
         uses: actions/download-artifact@v8
         with:
           name: ungoogled_chromium_macos_resources_${{ inputs.arch }}
       - name: Unpack resources
+        if: ${{ inputs.resume_run_id == '' }}
         run: ./github_unpack_resources.sh
       - name: List resources
         run: ls -la
       - name: Prepare for building
+        if: ${{ inputs.resume_run_id == '' }}
         run: ./github_before_build.sh ${{ inputs.arch }} | tee -a github_actions_build_${{ inputs.arch }}.log
       - name: Build
         id: build

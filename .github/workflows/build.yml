@@ -2,6 +2,15 @@ name: Build macOS binaries of Ungoogled Chromium
 # Drift: manual runs only while we prove builds on GitHub's free runners.
 on:
   workflow_dispatch:
+    inputs:
+      resume_run_id:
+        description: "Resume from the build archive of an earlier run (run id). Leave empty for a fresh build."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
 
 jobs:
   build:
@@ -18,3 +27,4 @@ jobs:
       # Free standard runner for public repos (3-core M1, 7 GB RAM). Chained jobs
       # in building.yml resume the build across GitHub's 6-hour job limit.
       os: macos-latest
+      resume_run_id: ${{ inputs.resume_run_id }}
